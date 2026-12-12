@@ -6,7 +6,7 @@ local buf_counter = 0
 ---@return string
 local function make_buf_name(title)
   buf_counter = buf_counter + 1
-  local name = (title or "browser"):gsub("[/\\:*?\"<>|%c]", "_"):sub(1, 80)
+  local name = (title or "browser"):gsub('[/\\:*?"<>|%c]', "_"):sub(1, 80)
   return string.format("browser://%d/%s", buf_counter, name)
 end
 
@@ -15,17 +15,27 @@ local function get_url_under_cursor()
   local line = vim.api.nvim_get_current_line()
   local col = vim.api.nvim_win_get_cursor(0)[2] + 1
 
-  -- Markdown link: [text](url)
-  local start = 1
-  while true do
-    local s, e, url = line:find("%[.-%]%((.-)%)", start)
-    if not s then
-      break
+  -- Markdown links
+  local bufnr = vim.api.nvim_get_current_buf()
+  local ok, node = pcall(vim.treesitter.get_node, {
+    bufnr = bufnr,
+    ignore_injections = false,
+  })
+
+  if ok then
+    while node do
+      if node:type() == "inline_link" then
+        for child in node:iter_children() do
+          if child:type() == "link_destination" then
+            return vim.treesitter.get_node_text(child, bufnr)
+          end
+        end
+      elseif node:type() == "uri_autolink" then
+        return vim.treesitter.get_node_text(node, bufnr)
+      end
+
+      node = node:parent()
     end
-    if col >= s and col <= e then
-      return url
-    end
-    start = e + 1
   end
 
   -- Bare URL: http(s)://...
